@@ -1,0 +1,15 @@
+{
+  "name": "warung-mbak-sari-pos",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Kasir warung makan dengan pesanan suara, open bill, meja, stok, shift, dan laporan. Tanpa dependensi.",
+  "type": "module",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs",
+    "start:lan": "HOST=0.0.0.0 node server.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

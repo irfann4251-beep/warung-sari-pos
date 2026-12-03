@@ -1,0 +1,39 @@
+Jadi
+ya Kak. Total
+rupiah. Mau tambah lagi?
+Baik, silakan lanjut ke pembayaran.
+Stok
+nya habis, Kak. Mau pilih menu lain?
+tinggal
+porsi, Kak. Mau ambil sisanya?
+Menu tidak tersedia.
+Maksudnya menu yang mana ya? Boleh sebut ulang?
+Rendang Daging
+Ayam Pop
+Dendeng Balado
+Telor Dadar
+Gulai Tunjang
+Nasi Putih
+Paket Nasi Rendang
+Paket Nasi Ayam Pop
+Es Teh Manis
+Es Jeruk Peras
+Kerupuk
+satu
+dua
+tiga
+empat
+lima
+enam
+tujuh
+delapan
+sembilan
+sepuluh
+sebelas
+belas
+puluh
+ratus
+seratus
+ribu
+seribu
+juta

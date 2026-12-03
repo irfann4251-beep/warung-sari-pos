@@ -1,0 +1,15 @@
+# data operasional
+warung-data.json
+warung-data.json.tmp
+*.tmp
+
+# gambar QRIS milik merchant (jangan diunggah ke repositori publik)
+public/assets/qris.png
+
+# sistem
+.DS_Store
+node_modules/
+
+# konfigurasi lokal (PIN & kunci API)
+.env
+.env.local

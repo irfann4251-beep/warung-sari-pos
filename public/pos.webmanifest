@@ -1,0 +1,21 @@
+{
+  "name": "Warung Mbak Sari POS",
+  "short_name": "Warung Sari",
+  "description": "Kasir warung makan dengan pesanan suara, dapur, stok, dan laporan.",
+  "lang": "id",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui", "browser"],
+  "orientation": "any",
+  "background_color": "#f4f5f8",
+  "theme_color": "#2f5bea",
+  "icons": [
+    {
+      "src": "/pos-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

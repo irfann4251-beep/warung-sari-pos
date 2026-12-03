@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Potong suara Mbak Sari</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 18px 16px 60px; max-width: 760px; margin-inline: auto;
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: #fbf7f1; color: #2a211b;
+  }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.lead { margin: 0 0 18px; color: #7a6a5c; font-size: 13.5px; }
+  .card {
+    background: #fff; border: 1px solid #e8ded2; border-radius: 14px;
+    padding: 14px; margin-bottom: 14px;
+  }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .row + .row { margin-top: 10px; }
+  label.field { flex: 1 1 150px; font-size: 12.5px; color: #7a6a5c; }
+  label.field span { display: block; margin-bottom: 4px; }
+  input[type="range"] { width: 100%; }
+  input[type="file"] { width: 100%; font-size: 13px; }
+  button {
+    font: inherit; font-size: 13.5px; padding: 9px 14px; border-radius: 10px;
+    border: 1px solid #d9c9b8; background: #fff; color: #2a211b; cursor: pointer;
+  }
+  button.primary { background: #b45309; border-color: #b45309; color: #fff; font-weight: 600; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .status { font-size: 13px; margin-top: 10px; }
+  .ok { color: #166534; }
+  .warn { color: #b45309; }
+  .bad { color: #b91c1c; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid #f0e7dc; }
+  th { color: #7a6a5c; font-weight: 600; font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; }
+  td.id { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: #8a7a6a; }
+  td.num { width: 34px; color: #a89786; }
+  .mini { padding: 4px 9px; font-size: 12px; border-radius: 8px; }
+  .tag {
+    display: inline-block; font-size: 10.5px; padding: 1px 7px; border-radius: 999px;
+    background: #f4ece1; color: #7a6a5c; vertical-align: 1px; white-space: nowrap;
+  }
+  .tag.bad { background: #fee2e2; color: #b91c1c; }
+  tr.warn td { background: #fffbeb; }
+  .empty { color: #a89786; font-size: 13px; text-align: center; padding: 18px 0; }
+  .hint { font-size: 12.5px; color: #7a6a5c; margin-top: 8px; }
+  code { background: #f4ece1; padding: 1px 5px; border-radius: 5px; font-size: 12.5px; }
+</style>
+</head>
+<body>
+
+<h1>Potong suara Mbak Sari</h1>
+<p class="lead">
+  Rekam semua kalimat sekaligus di ElevenLabs, lalu potong otomatis di sini.
+  Hasilnya satu ZIP berisi <code>.wav</code> + <code>manifest.json</code>, siap ditaruh di
+  <code>public/assets/voice/</code>.
+</p>
+
+<div class="card">
+  <div class="row">
+    <input type="file" id="file" accept="audio/*" />
+  </div>
+  <div class="row">
+    <label class="field">
+      <span>Kepekaan bicara: <b id="v-threshold">0,045</b></span>
+      <input type="range" id="threshold" min="0.01" max="0.15" step="0.005" value="0.045" />
+    </label>
+    <label class="field">
+      <span>Ruang henti: <b id="v-pad">30</b> ms</span>
+      <input type="range" id="pad" min="0" max="120" step="5" value="30" />
+    </label>
+  </div>
+  <div class="row">
+    <button id="split" class="primary" disabled>Potong otomatis</button>
+    <button id="playall" disabled>Dengarkan berurutan</button>
+    <button id="zip" disabled>Unduh ZIP</button>
+  </div>
+  <div class="status" id="status">Pilih berkas MP3 hasil ElevenLabs dulu.</div>
+</div>
+
+<div class="card">
+  <table>
+    <thead>
+      <tr><th class="num">#</th><th>ID klip</th><th>Teks</th><th>Durasi</th><th></th></tr>
+    </thead>
+    <tbody id="rows">
+      <tr><td colspan="5" class="empty">Belum ada potongan.</td></tr>
+    </tbody>
+  </table>
+  <div class="hint" id="hint"></div>
+</div>
+
+<script type="module">
+import { CLIP_ORDER } from '/phrase.mjs';
+
+const $ = (sel) => document.querySelector(sel);
+const TARGET_RATE = 22050;
+
+let ctx = null;
+let buffer = null;
+let pieces = [];      // [{ samples: Float32Array, rate }]
+
+function setStatus(text, tone = '') {
+  const node = $('#status');
+  node.className = `status ${tone}`;
+  node.textContent = text;
+}
+
+function getCtx() {
+  if (!ctx) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    try {
+      ctx = new Ctx({ sampleRate: TARGET_RATE });
+    } catch {
+      ctx = new Ctx();
+    }
+  }
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  return ctx;
+}
+
+// ------------------------------------------------------------------ parameter
+for (const id of ['threshold', 'pad']) {
+  const input = $(`#${id}`);
+  const out = $(`#v-${id}`);
+  const fmt = id === 'threshold'
+    ? (v) => Number(v).toFixed(3).replace('.', ',')
+    : (v) => v;
+  const sync = () => { out.textContent = fmt(input.value); };
+  input.addEventListener('input', sync);
+  sync();
+}
+
+// -------------------------------------------------------------------- berkas
+$('#file').addEventListener('change', async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  setStatus('Membaca berkas…');
+  try {
+    const data = await file.arrayBuffer();
+    const audioCtx = getCtx();
+    buffer = await audioCtx.decodeAudioData(data);
+    pieces = [];
+    render();
+    $('#split').disabled = false;
+    $('#zip').disabled = true;
+    $('#playall').disabled = true;
+    setStatus(`Siap: ${buffer.duration.toFixed(1)} detik, ${buffer.sampleRate} Hz. Klik "Potong otomatis".`, 'ok');
+  } catch (err) {
+    setStatus(`Gagal membaca audio: ${err.message}`, 'bad');
+  }
+});
+
+// ------------------------------------------------------------------ pemotongan
+// Rekaman ElevenLabs dibaca mengalir. Jeda antar baris sering LEBIH PENDEK
+// daripada jeda antar kata di dalam kalimat, jadi jumlah potongan tidak bisa
+// dipakai sebagai patokan (itulah yang membuat nama klip bergeser).
+//
+// Cara kerja di sini: perkirakan panjang tiap baris dari jumlah suku katanya,
+// lalu cari titik potong di sekitarnya. Jeda nyata dipakai sebagai jangkar,
+// sehingga perkiraan tidak melenceng jauh walau tempo bicara berubah.
+
+const HOP_MS = 10;
+const WIN_MS = 25;
+
+function frameEnergy(data, rate) {
+  const hop = Math.max(1, Math.round((rate * HOP_MS) / 1000));
+  const win = Math.max(hop, Math.round((rate * WIN_MS) / 1000));
+  const env = [];
+  for (let i = 0; i + win <= data.length; i += hop) {
+    let sum = 0;
+    for (let j = 0; j < win; j += 1) {
+      const v = data[i + j];
+      sum += v * v;
+    }
+    env.push(Math.sqrt(sum / win));
+  }
+  return env;
+}
+
+function smoothEnvelope(env, half = 2) {
+  const out = new Float32Array(env.length);
+  for (let i = 0; i < env.length; i += 1) {
+    let sum = 0;
+    let count = 0;
+    for (let k = -half; k <= half; k += 1) {
+      const v = env[i + k];
+      if (v !== undefined) { sum += v; count += 1; }
+    }
+    out[i] = count ? sum / count : 0;
+  }
+  return out;
+}
+
+/** Hitung suku kata kasar: kelompok vokal, diftong ai/au/oi dihitung satu. */
+function countSyllables(text) {
+  const words = String(text).toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/).filter(Boolean);
+  let total = 0;
+  for (const word of words) {
+    const marked = word.replace(/(ai|au|oi)/g, '#');
+    total += (marked.match(/[aeiou#]+/g) || []).length;
+  }
+  return total;
+}
+
+/**
+ * Tentukan titik potong untuk tiap klip.
+ *
+ * Mengembalikan { cuts, quiet, perSyl }:
+ *   cuts   — waktu (detik) setiap batas; panjangnya jumlah klip + 1
+ *   quiet  — true bila batas itu jatuh di jeda (aman), false bila kemungkinan
+ *            memotong di tengah kata
+ *   perSyl — detik per suku kata hasil ukur
+ */
+function planCuts(buffer, clips, options) {
+  const data = buffer.getChannelData(0);
+  const rate = buffer.sampleRate;
+  const env = smoothEnvelope(frameEnergy(data, rate));
+
+  const sorted = [...env].sort((a, b) => a - b);
+  const noise = sorted[Math.floor(sorted.length * 0.1)] || 0;
+  const peak = sorted[Math.floor(sorted.length * 0.95)] || 0;
+  // Batas suara tidak boleh melebihi separuh puncak, supaya rekaman yang hampir
+  // tanpa jeda tetap terdeteksi sebagai bicara.
+  const floor = Math.min(peak * 0.5, Math.max(noise * 2.2, peak * options.threshold));
+
+  const speech = new Uint8Array(env.length);
+  let speechFrames = 0;
+  for (let i = 0; i < env.length; i += 1) {
+    if (env[i] >= floor) {
+      speech[i] = 1;
+      speechFrames += 1;
+    }
+  }
+
+  // Bobot tiap baris = jumlah suku kata; angka diucapkan lebih lambat.
+  const weight = clips.map((clip) => {
+    const s = Math.max(1, countSyllables(clip.text));
+    return clip.group === 'num' ? s * 1.26 : s;
+  });
+  const totalWeight = weight.reduce((a, b) => a + b, 0) || 1;
+  const totalSyl = clips.reduce((sum, clip) => sum + Math.max(1, countSyllables(clip.text)), 0) || 1;
+
+  // Target kumulatif dihitung dari frame BICARA, bukan waktu total. Jeda antar
+  // baris yang pendek jadi tidak lagi menggeser pembagian klip.
+  const targets = [];
+  let acc = 0;
+  for (let i = 0; i < weight.length - 1; i += 1) {
+    acc += weight[i];
+    targets.push((acc / totalWeight) * speechFrames);
+  }
+
+  const cutFrames = [0];
+  let seen = 0;
+  let target = 0;
+  for (let i = 0; i < env.length && target < targets.length; i += 1) {
+    if (!speech[i]) continue;
+    seen += 1;
+    if (seen >= targets[target]) {
+      cutFrames.push(i);
+      target += 1;
+    }
+  }
+  const lastFrame = Math.max(0, env.length - 1);
+  while (cutFrames.length < weight.length) cutFrames.push(lastFrame);
+  cutFrames.push(lastFrame);
+
+  // Geser batas ke titik tersepi hanya bila batas itu masih di dalam suara.
+  const SNAP = Math.round(50 / HOP_MS);
+  const MIN = Math.round(120 / HOP_MS);
+  for (let pass = 0; pass < 2; pass += 1) {
+    for (let i = 1; i < cutFrames.length - 1; i += 1) {
+      if (!speech[cutFrames[i]]) continue;
+      const lo = Math.max(cutFrames[i - 1] + MIN, cutFrames[i] - SNAP);
+      const hi = Math.min(cutFrames[i + 1] - MIN, cutFrames[i] + SNAP);
+      let best = cutFrames[i];
+      let bestValue = env[cutFrames[i]];
+      for (let k = lo; k <= hi; k += 1) {
+        if (env[k] < bestValue) {
+          bestValue = env[k];
+          best = k;
+        }
+      }
+      cutFrames[i] = best;
+    }
+  }
+
+  const cuts = cutFrames.map((frame) => (frame * HOP_MS) / 1000);
+  const quiet = cutFrames.map((frame, i) => {
+    if (i === 0 || i === cutFrames.length - 1) return true;
+    const before = env[Math.max(0, frame - 1)] ?? 0;
+    const here = env[frame] ?? 0;
+    return Math.min(before, here) < floor;
+  });
+
+  return { cuts, quiet, perSyl: (speechFrames * HOP_MS) / 1000 / totalSyl };
+}
+
+function trim(samples, rate, padMs) {
+  const floor = 0.006;
+  let a = 0;
+  let b = samples.length - 1;
+  while (a < samples.length && Math.abs(samples[a]) < floor) a += 1;
+  while (b > a && Math.abs(samples[b]) < floor) b -= 1;
+  if (a >= b) return samples.slice(0, Math.max(1, samples.length));
+  const pad = Math.round((rate * padMs) / 1000);
+  const from = Math.max(0, a - pad);
+  const to = Math.min(samples.length, b + pad);
+  return samples.slice(from, to);
+}
+
+function fade(samples, rate) {
+  const n = Math.min(Math.round((rate * 8) / 1000), Math.floor(samples.length / 2));
+  for (let i = 0; i < n; i += 1) {
+    const gain = i / n;
+    samples[i] *= gain;
+    samples[samples.length - 1 - i] *= gain;
+  }
+  return samples;
+}
+
+// -------------------------------------------------------------------- potong
+let cuts = [];
+let quiet = [];
+let perSyl = 0.19;
+
+$('#split').addEventListener('click', () => {
+  if (!buffer) return;
+  const options = {
+    threshold: Number($('#threshold').value),
+    padMs: Number($('#pad').value),
+  };
+
+  const plan = planCuts(buffer, CLIP_ORDER, options);
+  cuts = plan.cuts;
+  quiet = plan.quiet;
+  perSyl = plan.perSyl || 0.19;
+  buildPieces();
+
+  const risky = pieces.filter((piece) => piece.warn).length;
+  setStatus(
+    `${CLIP_ORDER.length} klip dipotong`
+    + ` (${perSyl.toFixed(2)} detik per suku kata). `
+    + (risky
+      ? `${risky} klip bertanda ⚠ — dengarkan, lalu geser batasnya bila perlu.`
+      : 'Semua batas jatuh di jeda. Dengarkan berurutan untuk memastikan.'),
+    risky ? 'warn' : 'ok',
+  );
+});
+
+function buildPieces() {
+  if (!buffer || cuts.length < 2) {
+    pieces = [];
+    render();
+    syncButtons();
+    return;
+  }
+  const data = buffer.getChannelData(0);
+  const rate = buffer.sampleRate;
+  const padMs = Number($('#pad').value);
+
+  pieces = cuts.slice(0, -1).map((start, index) => {
+    const end = cuts[index + 1];
+    const from = Math.max(0, Math.floor(start * rate));
+    const to = Math.min(data.length, Math.ceil(end * rate));
+    const slice = fade(trim(data.slice(from, to), rate, padMs), rate);
+    const clip = CLIP_ORDER[index];
+    const syl = Math.max(1, countSyllables(clip ? clip.text : ''));
+    const ratio = (end - start) / (syl * perSyl);
+    const risky = Boolean(clip) && (quiet[index] === false || quiet[index + 1] === false);
+    return { samples: slice, rate, ratio, warn: risky || ratio > 2.4 || ratio < 0.4 };
+  });
+
+  render();
+  syncButtons();
+}
+
+/** Geser satu batas klip; dipakai tombol ◀ / ▶ di tiap baris. */
+function nudgeBoundary(index, deltaMs) {
+  if (index <= 0 || index >= cuts.length - 1) return;
+  const minGap = 0.08;
+  const next = cuts[index] + deltaMs / 1000;
+  cuts[index] = Math.min(cuts[index + 1] - minGap, Math.max(cuts[index - 1] + minGap, next));
+  buildPieces();
+}
+
+// -------------------------------------------------------------------- tampilan
+function duration(piece) {
+  return piece ? piece.samples.length / piece.rate : 0;
+}
+
+function render() {
+  const rows = $('#rows');
+  if (!pieces.length) {
+    rows.innerHTML = '<tr><td colspan="5" class="empty">Belum ada potongan.</td></tr>';
+    $('#hint').textContent = '';
+    return;
+  }
+
+  rows.innerHTML = pieces.map((piece, index) => {
+    const clip = CLIP_ORDER[index];
+    const id = clip ? clip.id : '—';
+    const text = clip ? clip.text : 'tidak terpakai';
+    const warn = piece.warn
+      ? ' <span class="tag bad" title="Batas klip ini tidak jatuh di jeda — dengarkan dulu">⚠</span>'
+      : '';
+    return `
+      <tr${piece.warn ? ' class="warn"' : ''}>
+        <td class="num">${index + 1}</td>
+        <td class="id">${id}</td>
+        <td>${text}${warn}</td>
+        <td>${duration(piece).toFixed(2)}s</td>
+        <td>
+          <button class="mini" data-play="${index}">▶</button>
+          <button class="mini" data-nudge="${index}:-1" title="Geser awal klip ke kiri">◀</button>
+          <button class="mini" data-nudge="${index}:1" title="Geser awal klip ke kanan">▶</button>
+        </td>
+      </tr>`;
+  }).join('');
+
+  const risky = pieces.filter((piece) => piece.warn).length;
+  $('#hint').textContent = risky
+    ? `${risky} klip bertanda ⚠. Dengarkan dengan ▶; bila ada kata terpotong, geser batasnya dengan ◀ ▶ (40 ms sekali).`
+    : 'Semua batas jatuh di jeda. Dengarkan berurutan, lalu unduh ZIP.';
+}
+
+$('#rows').addEventListener('click', (event) => {
+  const play = event.target.closest('[data-play]');
+  if (play) return playPiece(Number(play.dataset.play));
+
+  const nudge = event.target.closest('[data-nudge]');
+  if (nudge) {
+    const [index, step] = nudge.dataset.nudge.split(':').map(Number);
+    return nudgeBoundary(index, step * 40);
+  }
+});
+
+function syncButtons() {
+  $('#zip').disabled = pieces.length === 0;
+  $('#playall').disabled = pieces.length === 0;
+}
+
+function playPiece(index) {
+  const piece = pieces[index];
+  if (!piece) return;
+  const audioCtx = getCtx();
+  const buf = audioCtx.createBuffer(1, piece.samples.length, piece.rate);
+  buf.getChannelData(0).set(piece.samples);
+  const node = audioCtx.createBufferSource();
+  node.buffer = buf;
+  node.connect(audioCtx.destination);
+  node.start();
+}
+
+$('#playall').addEventListener('click', async () => {
+  for (let i = 0; i < pieces.length; i += 1) {
+    playPiece(i);
+    await new Promise((resolve) => setTimeout(resolve, duration(pieces[i]) * 1000 + 220));
+  }
+});
+
+// ------------------------------------------------------------------------ WAV
+function encodeWav(samples, rate) {
+  const bytes = samples.length * 2;
+  const view = new DataView(new ArrayBuffer(44 + bytes));
+  const write = (offset, text) => {
+    for (let i = 0; i < text.length; i += 1) view.setUint8(offset + i, text.charCodeAt(i));
+  };
+  write(0, 'RIFF');
+  view.setUint32(4, 36 + bytes, true);
+  write(8, 'WAVE');
+  write(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  write(36, 'data');
+  view.setUint32(40, bytes, true);
+  let offset = 44;
+  for (let i = 0; i < samples.length; i += 1) {
+    const v = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(offset, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+    offset += 2;
+  }
+  return new Uint8Array(view.buffer);
+}
+
+// ------------------------------------------------------------------------ ZIP
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    let c = i;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i += 1) {
+    crc = CRC_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function makeZip(files) {
+  const encoder = new TextEncoder();
+  const locals = [];
+  const centrals = [];
+  let offset = 0;
+
+  for (const file of files) {
+    const name = encoder.encode(file.name);
+    const crc = crc32(file.data);
+    const size = file.data.length;
+
+    const local = new Uint8Array(30 + name.length + size);
+    const lv = new DataView(local.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(6, 0, true);
+    lv.setUint16(8, 0, true);
+    lv.setUint16(10, 0, true);
+    lv.setUint16(12, 0, true);
+    lv.setUint32(14, crc, true);
+    lv.setUint32(18, size, true);
+    lv.setUint32(22, size, true);
+    lv.setUint16(26, name.length, true);
+    lv.setUint16(28, 0, true);
+    local.set(name, 30);
+    local.set(file.data, 30 + name.length);
+    locals.push(local);
+
+    const central = new Uint8Array(46 + name.length);
+    const cv = new DataView(central.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0, true);
+    cv.setUint16(10, 0, true);
+    cv.setUint16(12, 0, true);
+    cv.setUint16(14, 0, true);
+    cv.setUint32(16, crc, true);
+    cv.setUint32(20, size, true);
+    cv.setUint32(24, size, true);
+    cv.setUint16(28, name.length, true);
+    cv.setUint16(30, 0, true);
+    cv.setUint16(32, 0, true);
+    cv.setUint16(34, 0, true);
+    cv.setUint16(36, 0, true);
+    cv.setUint32(38, 0, true);
+    cv.setUint32(42, offset, true);
+    central.set(name, 46);
+    centrals.push(central);
+
+    offset += local.length;
+  }
+
+  const centralSize = centrals.reduce((sum, part) => sum + part.length, 0);
+  const end = new Uint8Array(22);
+  const ev = new DataView(end.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(4, 0, true);
+  ev.setUint16(6, 0, true);
+  ev.setUint16(8, files.length, true);
+  ev.setUint16(10, files.length, true);
+  ev.setUint32(12, centralSize, true);
+  ev.setUint32(16, offset, true);
+  ev.setUint16(20, 0, true);
+
+  return new Blob([...locals, ...centrals, end], { type: 'application/zip' });
+}
+
+function save(name, blob) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+$('#zip').addEventListener('click', () => {
+  if (!pieces.length) return;
+  const files = [];
+
+  pieces.forEach((piece, index) => {
+    const clip = CLIP_ORDER[index];
+    if (!clip) return;
+    files.push({ name: `${clip.id}.wav`, data: encodeWav(piece.samples, piece.rate) });
+  });
+
+  const manifest = {
+    voice: 'Mbak Sari',
+    note: 'Klip hasil rekaman ElevenLabs. Nama berkas = id klip.',
+    version: 1,
+    clips: Object.fromEntries(files.map((file) => [file.name.replace(/\.wav$/, ''), file.name])),
+  };
+  files.push({
+    name: 'manifest.json',
+    data: new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`),
+  });
+
+  save('suara-mbak-sari.zip', makeZip(files));
+  setStatus(
+    `ZIP dibuat: ${files.length - 1} klip + manifest.json. `
+    + 'Ekstrak ke public/assets/voice/ lalu muat ulang aplikasi.',
+    'ok',
+  );
+});
+</script>
+</body>
+</html>
