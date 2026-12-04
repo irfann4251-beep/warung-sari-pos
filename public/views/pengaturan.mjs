@@ -5,7 +5,7 @@ import { transport } from '../transport.mjs';
 import { icon, esc, toast, confirmDialog, formatDateTime, initials } from '../ui.mjs';
 import { formatRupiah } from '../../model.mjs';
 import { requireStaff } from '../auth.mjs';
-import { CLIP_ORDER, phrases } from '../phrase.mjs';
+import { phrases } from '../phrase.mjs';
 
 export function render(root) {
   const s = store.settings;
@@ -167,12 +167,13 @@ export function render(root) {
   });
 
   // Status klip diperiksa asinkron supaya kartu tidak berbohong saat aset belum ada.
-  phrases.probe().then((ready) => {
+  phrases.probe().then(async (ready) => {
     const sub = root.querySelector('#clip-sub');
     const pill = root.querySelector('#clip-pill');
     if (!sub || !pill) return;
+    const total = ready ? await phrases.total() : 0;
     sub.textContent = ready
-      ? `${CLIP_ORDER.length} klip siap dipakai`
+      ? `${total} klip siap dipakai`
       : 'Belum ada klip — memakai suara HP';
     pill.className = `pill ${ready ? 'green' : 'amber'}`;
     pill.textContent = ready ? 'Siap' : 'Atur';

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cek suara terpasang</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; background: #f6f4ef; color: #241f18; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p { font-size: 13px; color: #6b6156; margin: 0 0 14px; line-height: 1.45; }
+  ul { padding-left: 0; list-style: none; margin: 0; }
+  li { background: #fff; border: 1px solid #e3ddd2; border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+  .row { display: flex; align-items: baseline; gap: 8px; }
+  .no { font-weight: 700; width: 18px; }
+  .name { font-weight: 600; font-size: 14px; flex: 1; }
+  .id { font-size: 11px; color: #8a7f72; font-family: ui-monospace, monospace; }
+  .d { font-size: 11px; color: #a2968a; margin-top: 2px; }
+  audio { width: 100%; height: 34px; margin-top: 6px; }
+</style></head>
+<body>
+<h1>Cek suara yang terpasang</h1>
+<p>Dengarkan berurutan. Semua teks di bawah sudah dicocokkan dengan isi rekaman. Kalau ada yang tidak cocok, sebutkan nomornya.</p>
+<ul id="list"></ul>
+<script>
+const clips = [
+  ['tpl-menu', 'Menu yang tersedia hari ini', '1,8 s'],
+  ['tpl-menu-tanya', 'Mau pesan yang mana, Kak?', '1,3 s'],
+  ['tpl-tunai', 'Baik, bayar pakai tunai, ya.', '2,0 s'],
+  ['tpl-qris', 'Baik, bayar pakai QRIS, ya Kak. Silakan pindai kodenya.', '3,6 s'],
+  ['tpl-kartu', 'Baik, bayar pakai kartu, ya.', '1,9 s'],
+  ['tpl-edc', 'Baik, bayar pakai EDC, ya.', '2,0 s'],
+  ['tpl-uang-pas', 'Uangnya pas, ya.', '1,3 s'],
+  ['tpl-kembali', 'Kembaliannya', '0,9 s'],
+  ['tpl-kurang', 'Maaf, Kak. Uangnya masih kurang', '2,5 s'],
+  ['tpl-lunas', 'Transaksi selesai, terima kasih.', '2,0 s'],
+];
+document.getElementById('list').innerHTML = clips.map(([id, text, d], i) => `
+  <li>
+    <div class="row"><span class="no">${i + 1}</span><span class="name">${text}</span><span class="id">${id}</span></div>
+    <div class="d">${d}</div>
+    <audio controls preload="none" src="/assets/voice/${id}.wav?v=10"></audio>
+  </li>`).join('');
+</script>
+</body></html>

@@ -1,0 +1,10 @@
+Menu yang tersedia hari ini
+Mau pesan yang mana, Kak?
+Baik, bayar pakai tunai, ya.
+Baik, bayar pakai QRIS, ya Kak. Silakan pindai kodenya.
+Baik, bayar pakai kartu, ya.
+Baik, bayar pakai EDC, ya.
+Uangnya pas, ya.
+Kembaliannya
+Maaf, Kak. Uangnya masih kurang
+Transaksi selesai, terima kasih.

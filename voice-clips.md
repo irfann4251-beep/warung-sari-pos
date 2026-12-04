@@ -61,3 +61,11 @@ satu baris = satu klip, lalu potong dengan `tools/potong.html`.
 
 Klip `tpl-*` (no. 40–53) berasal dari satu rekaman template
 (`voice-template-sebaris.txt`), bukan rekaman per baris.
+
+## Rekaman tambahan (tanya menu & pembayaran)
+
+- `salam-datang` dan `salam-penutup` sudah terpasang dari folder `Download`
+  (`selamat datang.mp3`, `Salam penutup.mp3`) dan tidak perlu direkam lagi.
+- 10 klip untuk jawaban menu dan pembayaran ada di `voice-tambahan.md` /
+  `voice-tambahan.txt`, sudah terpotong dan terpasang di
+  `public/assets/voice/`.

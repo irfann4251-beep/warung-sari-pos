@@ -5,12 +5,14 @@ import { store } from '../store.mjs';
 import { transport } from '../transport.mjs';
 import { $, $$, icon, esc, toast, timeAgo, formatClock } from '../ui.mjs';
 import { formatRupiah, RULES } from '../../model.mjs';
-import { openPayment, openNoteDialog, openCustomerDialog, openDiscountDialog, openOrderDetail, openCartNote } from '../modals.mjs';
+import { openPayment, openNoteDialog, openCustomerDialog, openDiscountDialog, openOrderDetail, openCartNote, activePaymentVoice } from '../modals.mjs';
 import { voice } from '../voice.mjs';
 import { requireStaff } from '../auth.mjs';
 
 let sari = { text: 'Selamat datang di Warung Mbak Sari. Mau makan di sini atau dibungkus, Kak?', tone: 'idle' };
 let voiceBound = false;
+// Salam pembuka hanya diputar sekali per sesi, saat tombol mic pertama kali ditekan.
+let greeted = false;
 
 export function render(root) {
   const data = store.data;
@@ -537,8 +539,24 @@ function bindVoice() {
       if (voice.active) {
         voice.stop();
       } else {
-        voice.start();
-        setSari('Silakan bicara, Kak. Contoh: “Rendang dua yang pedes”.');
+        const listen = () => {
+          voice.start();
+          setSari('Silakan bicara, Kak. Contoh: “Rendang dua yang pedes”.');
+        };
+        if (!greeted) {
+          // Pertama kali: putar salam selamat datang dulu, baru mulai mendengar
+          // supaya suara Mbak Sari tidak ikut tertangkap mikrofon.
+          greeted = true;
+          setSari('Selamat datang, Kak. Sebentar ya…');
+          voice.say(
+            'Halo, selamat datang di Warung Titut. Mau pesan apa, Kak? '
+            + 'Ada dua opsi pemesanan: manual dan voice order. '
+            + 'Kalau pilih voice order, klik ikon speaker, ya Kak. Terus ucapkan mau pesan apa saja.',
+            { plan: [{ clip: 'salam-datang' }] },
+          ).catch(() => {}).finally(listen);
+        } else {
+          listen();
+        }
       }
     }
     const chip = e.target.closest('[data-say]');
@@ -563,12 +581,36 @@ function setSari(text) {
 }
 
 async function handleUtterance(text) {
+  // Saat dialog pembayaran terbuka, ucapan diarahkan ke sana lebih dulu
+  // (metode bayar, nominal uang, "proses", "batal").
+  const payment = activePaymentVoice();
+  if (payment && payment.handle(text)) return;
+
   setSari('Mbak Sari sedang memproses…');
   try {
     const result = await transport.interpret(text, store.draft.items.map((i) => ({ id: i.id, qty: i.qty, note: i.note })));
 
     if (result.orderType && result.orderType !== store.draft.type) {
       store.setDraft({ type: result.orderType, tableId: null });
+    }
+
+    // Pertanyaan "ada menu apa saja?" → sebutkan menu yang benar-benar tersedia.
+    if (result.ask === 'menu') {
+      const items = availableMenu();
+      if (!items.length) {
+        const reply = 'Belum ada menu yang siap, Kak. Coba tanya lagi sebentar.';
+        setSari(reply);
+        voice.say(reply);
+        return;
+      }
+      const names = items.map((p) => p.name);
+      const reply = `Menu yang tersedia hari ini: ${names.join(', ')}. Mau pesan yang mana, Kak?`;
+      setSari(reply);
+      const plan = [{ clip: 'tpl-menu' }, { pause: 150 }];
+      items.forEach((p, i) => plan.push({ menu: p.id, gap: i === items.length - 1 ? 220 : 130 }));
+      plan.push({ clip: 'tpl-menu-tanya' });
+      voice.say(reply, { plan });
+      return;
     }
 
     if (!result.items?.length) {
@@ -618,6 +660,12 @@ async function handleUtterance(text) {
   } catch (err) {
     setSari(`Maaf Kak, ada gangguan: ${err.message}`);
   }
+}
+
+// Menu yang bisa dipesan sekarang (aktif dan stoknya masih ada).
+function availableMenu() {
+  const list = store.data?.catalog || [];
+  return list.filter((p) => p.active !== false && (p.available ?? p.stock ?? 0) > 0);
 }
 
 // Rencana suara untuk kegagalan menambah item ke keranjang.

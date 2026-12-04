@@ -419,6 +419,7 @@ function reconcileAi(result, text) {
     cash: Number(result.cash) || local.cash,
     done: Boolean(result.done) || local.done,
     notes: local.notes,
+    ask: local.ask || null,
     source: 'ai',
   };
 }

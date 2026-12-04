@@ -1,8 +1,10 @@
 {
   "voice": "Mbak Sari",
   "note": "Klip hasil rekaman ElevenLabs. Nama berkas = id klip. tpl-* = kalimat template satu tarikan.",
-  "version": 2,
+  "version": 6,
   "clips": {
+    "salam-datang": "salam-datang.wav",
+    "salam-penutup": "salam-penutup.wav",
     "jadi": "jadi.wav",
     "ya-kak-total": "ya-kak-total.wav",
     "rupiah-tambah": "rupiah-tambah.wav",
@@ -55,6 +57,16 @@
     "tpl-puluh-6": "tpl-puluh-6.wav",
     "tpl-puluh-7": "tpl-puluh-7.wav",
     "tpl-puluh-8": "tpl-puluh-8.wav",
-    "tpl-puluh-9": "tpl-puluh-9.wav"
+    "tpl-puluh-9": "tpl-puluh-9.wav",
+    "tpl-menu": "tpl-menu.wav",
+    "tpl-menu-tanya": "tpl-menu-tanya.wav",
+    "tpl-tunai": "tpl-tunai.wav",
+    "tpl-qris": "tpl-qris.wav",
+    "tpl-kartu": "tpl-kartu.wav",
+    "tpl-edc": "tpl-edc.wav",
+    "tpl-uang-pas": "tpl-uang-pas.wav",
+    "tpl-kembali": "tpl-kembali.wav",
+    "tpl-kurang": "tpl-kurang.wav",
+    "tpl-lunas": "tpl-lunas.wav"
   }
 }

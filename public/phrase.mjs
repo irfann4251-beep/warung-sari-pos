@@ -55,7 +55,28 @@ const TEMPLATE_CLIPS = [
   { id: 'tpl-tambah', text: 'Mau tambah lagi?' },
   { id: 'tpl-habis', text: 'Stoknya habis, Kak. Mau pilih menu lain?' },
   { id: 'tpl-tinggal', text: 'Stoknya tinggal' },
+  // Tanya-jawab menu.
+  { id: 'tpl-menu', text: 'Menu yang tersedia hari ini' },
+  { id: 'tpl-menu-tanya', text: 'Mau pesan yang mana, Kak?' },
+  // Pembayaran. Teks di sini HARUS sama dengan isi rekaman, karena dipakai
+  // untuk tulisan di layar sekaligus cadangan bila klip belum termuat.
+  { id: 'tpl-tunai', text: 'Baik, bayar pakai tunai, ya.' },
+  { id: 'tpl-qris', text: 'Baik, bayar pakai QRIS, ya Kak. Silakan pindai kodenya.' },
+  { id: 'tpl-kartu', text: 'Baik, bayar pakai kartu, ya.' },
+  { id: 'tpl-edc', text: 'Baik, bayar pakai EDC, ya.' },
+  { id: 'tpl-uang-pas', text: 'Uangnya pas, ya.' },
+  { id: 'tpl-kembali', text: 'Kembaliannya' },
+  { id: 'tpl-kurang', text: 'Maaf, Kak. Uangnya masih kurang' },
+  // Diputar saat struk muncul: penutup transaksi.
+  { id: 'tpl-lunas', text: 'Transaksi selesai, terima kasih.' },
   ...TENS_CLIPS.map(({ id, text }) => ({ id, text })),
+];
+
+// Rekaman utuh di luar urutan rekaman awal (tidak dipotong alat potong):
+// salam pembuka saat mic ditekan, dan salam penutup setelah struk.
+const EXTRA_CLIPS = [
+  { id: 'salam-datang', text: 'Salam selamat datang (satu take)' },
+  { id: 'salam-penutup', text: 'Salam penutup setelah pembayaran (satu take)' },
 ];
 
 const NUMBER_CLIPS = [
@@ -71,11 +92,12 @@ export const CLIP_ORDER = [
   ...MENU_CLIPS.map((clip) => ({ ...clip, group: 'menu' })),
   ...NUMBER_CLIPS.map((id) => ({ id, text: id, group: 'num' })),
   ...TEMPLATE_CLIPS.map((clip) => ({ ...clip, group: 'tpl' })),
+  ...EXTRA_CLIPS.map((clip) => ({ ...clip, group: 'extra' })),
 ];
 
 export const CLIP_IDS = CLIP_ORDER.map((clip) => clip.id);
 
-const STATIC_SET = new Set([...STATIC_CLIPS, ...TEMPLATE_CLIPS].map((clip) => clip.id));
+const STATIC_SET = new Set([...STATIC_CLIPS, ...TEMPLATE_CLIPS, ...EXTRA_CLIPS].map((clip) => clip.id));
 const MENU_SET = new Set(MENU_CLIPS.map((clip) => clip.id));
 const NUMBER_SET = new Set([...NUMBER_CLIPS, ...TENS_CLIPS.map((clip) => clip.id)]);
 const TENS_BY_UNIT = new Map(TENS_CLIPS.map((clip) => [clip.unit, clip.id]));
@@ -234,7 +256,7 @@ export function resolvePlan(plan) {
 
 const BASE = '/assets/voice/';
 // Naikkan bila berkas klip diganti, supaya browser tidak memakai klip lama.
-const CLIP_VERSION = 4;
+const CLIP_VERSION = 10;
 const clipUrl = (file) => `${BASE}${file}?v=${CLIP_VERSION}`;
 
 let manifest = null;
@@ -387,6 +409,11 @@ export const phrases = {
   get loaded() { return buffers.size; },
   get missing() { return [...missing]; },
   async load() { return Boolean(await loadManifest()); },
+  /** Jumlah klip yang benar-benar tercatat di manifest (berkasnya ada). */
+  async total() {
+    if (!(await loadManifest())) return 0;
+    return Object.keys(manifest.clips || {}).length;
+  },
   /**
    * Cek apakah berkas klip benar-benar ada di server (bukan cuma manifest).
    * Dipakai halaman Pengaturan untuk menampilkan status yang jujur.

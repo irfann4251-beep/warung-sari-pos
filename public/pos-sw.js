@@ -2,7 +2,7 @@
 // Menyimpan kerangka halaman agar aplikasi tetap terbuka saat jaringan putus.
 // Data selalu diambil dari jaringan (atau penyimpanan browser di mode luring).
 
-const CACHE = 'warung-sari-v2-17';
+const CACHE = 'warung-sari-v2-25';
 const SHELL = [
   '/',
   '/index.html',

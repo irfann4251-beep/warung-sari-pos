@@ -223,6 +223,11 @@ export function parseCashAmount(text) {
     if (juta) value += parseInt(juta[1], 10) * 1_000_000;
     if (ribu) value += parseInt(ribu[1], 10) * 1_000;
     if (value) return value;
+    // "dua puluh lima ribu", "seratus lima puluh ribu", dst.
+    // Dihitung lebih dulu supaya tidak tertangkap CASH_WORDS yang lebih pendek
+    // (mis. "lima puluh ribu" di dalam "seratus lima puluh ribu").
+    const words = wordsToNumber(t);
+    if (words) return words;
     for (const [phrase, amount] of Object.entries(CASH_WORDS)) {
       if (t.includes(phrase)) return amount;
     }
@@ -248,15 +253,67 @@ export function detectOrderType(text) {
 export function detectPaymentMethod(text) {
   const t = normalizeText(text);
   if (/\b(qris|qr|scan|kiuris)\b/.test(t)) return 'qris';
-  if (/\b(debit|kartu|edc)\b/.test(t)) return 'debit';
+  if (/\b(edc)\b/.test(t)) return 'edc';
+  if (/\b(debit|kredit|kartu)\b/.test(t)) return 'debit';
   if (/\b(tunai|cash|uang)\b/.test(t)) return 'cash';
   return null;
+}
+
+// Ubah kata angka Indonesia jadi nominal: "dua puluh lima ribu" → 25000.
+const NUMBER_WORD_VALUE = {
+  nol: 0, satu: 1, dua: 2, tiga: 3, empat: 4, lima: 5,
+  enam: 6, tujuh: 7, delapan: 8, sembilan: 9, sepuluh: 10, sebelas: 11,
+};
+
+export function wordsToNumber(text) {
+  const t = normalizeText(text);
+  let total = 0;
+  let current = 0;
+  let pending = 0;
+  let seen = false;
+
+  for (const word of t.split(' ')) {
+    if (word in NUMBER_WORD_VALUE) {
+      pending = NUMBER_WORD_VALUE[word];
+      seen = true;
+    } else if (word === 'belas') {
+      pending += 10;
+      seen = true;
+    } else if (word === 'puluh') {
+      current += (pending || 1) * 10;
+      pending = 0;
+      seen = true;
+    } else if (word === 'ratus') {
+      current += (pending || 1) * 100;
+      pending = 0;
+      seen = true;
+    } else if (word === 'seratus') {
+      current += 100;
+      seen = true;
+    } else if (word === 'seribu') {
+      total += 1000;
+      seen = true;
+    } else if (word === 'ribu') {
+      current += pending;
+      total += (current || 1) * 1000;
+      current = 0;
+      pending = 0;
+      seen = true;
+    } else if (word === 'juta') {
+      current += pending;
+      total += (current || 1) * 1_000_000;
+      current = 0;
+      pending = 0;
+      seen = true;
+    }
+  }
+  return seen ? total + current + pending : 0;
 }
 
 export function interpretUtterance(text, catalog = CATALOG) {
   const raw = String(text || '').trim();
   const t = normalizeText(raw);
-  const result = { text: raw, items: [], notes: '', orderType: null, payment: null, cash: 0, done: false, decline: false };
+  const result = { text: raw, items: [], notes: '', orderType: null, payment: null, cash: 0, done: false, decline: false, ask: null };
   if (!t) return result;
 
   result.orderType = detectOrderType(raw);
@@ -287,6 +344,14 @@ export function interpretUtterance(text, catalog = CATALOG) {
 
   if (result.items.length && result.notes) {
     result.items[result.items.length - 1].note = result.notes;
+  }
+
+  // Pertanyaan tentang daftar menu (bukan pesanan). Hanya dipakai bila tidak
+  // ada menu yang disebut, supaya "menu rendang dua" tetap jadi pesanan.
+  if (!result.items.length) {
+    const asksMenu = /\b(menu|menunya|daftar menu)\b/.test(t) && /\b(apa|apaan|saja|aja|ada|tersedia|lihat|tampilkan|sebutkan|rekomendasi)\b/.test(t);
+    const asksAny = /\b(ada apa|apa aja|apa saja|jual apa|makanan apa|minuman apa|ada menu)\b/.test(t);
+    if (asksMenu || asksAny) result.ask = 'menu';
   }
 
   return result;

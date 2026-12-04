@@ -4,8 +4,18 @@
 import { store } from './store.mjs';
 import { transport } from './transport.mjs';
 import { modal, toast, icon, esc, confirmDialog, formatDateTime } from './ui.mjs';
-import { formatRupiah, RULES } from '../model.mjs';
+import { formatRupiah, RULES, normalizeText, parseCashAmount, detectPaymentMethod } from '../model.mjs';
 import { requireStaff } from './auth.mjs';
+import { voice } from './voice.mjs';
+
+// Sesi suara yang aktif selama dialog pembayaran terbuka. Kasir mengarahkan
+// ucapan ke sini lebih dulu, supaya "tunai" atau "lima puluh ribu" tidak
+// dianggap pesanan baru.
+let paymentVoice = null;
+
+export function activePaymentVoice() {
+  return paymentVoice;
+}
 
 // ---------------------------------------------------------------------------
 // Diskon
@@ -316,6 +326,7 @@ export async function openPayment() {
       sel.addEventListener('change', () => {
         payments[Number(sel.dataset.methodIndex)].method = sel.value;
         refresh();
+        if (!silentSelect) ackMethod(sel.value);
       });
     });
     container.querySelectorAll('[data-amount-index]').forEach((input) => {
@@ -346,6 +357,7 @@ export async function openPayment() {
       payments = [{ method: btn.dataset.method, amount: btn.dataset.method === 'cash' ? Number(String(cashInput().value).replace(/\D/g, '')) || currentTotal() : currentTotal() }];
       root.querySelectorAll('[data-method]').forEach((b) => b.classList.toggle('active', b === btn));
       refresh();
+      if (!silentSelect) ackMethod(btn.dataset.method);
     });
   });
 
@@ -384,7 +396,7 @@ export async function openPayment() {
 
   root.querySelector('[data-cancel]').addEventListener('click', () => m.close());
 
-  root.querySelector('[data-ok]').addEventListener('click', async () => {
+  async function submit() {
     errorEl.textContent = '';
     try {
       const list = payments
@@ -396,7 +408,133 @@ export async function openPayment() {
     } catch (err) {
       errorEl.textContent = err.message;
     }
+  }
+
+  root.querySelector('[data-ok]').addEventListener('click', submit);
+
+  // ------------------------------------------------------------------
+  // Suara selama pembayaran: metode & nominal bisa diucapkan.
+  // ------------------------------------------------------------------
+  // Saat metode dipilih lewat ucapan, balasannya sudah satu paket dengan
+  // nominal; jadi klik tombol yang dipicu program tidak perlu bersuara lagi.
+  let silentSelect = false;
+
+  function selectMethod(id) {
+    if (split) {
+      payments[0].method = id;
+      renderSplit();
+      refresh();
+      return;
+    }
+    const btn = root.querySelector(`[data-method="${id}"]`);
+    if (!btn) return;
+    silentSelect = true;
+    try { btn.click(); } finally { silentSelect = false; }
+  }
+
+  const say = (text, plan) => {
+    voice.say(text, { plan }).catch(() => {});
+  };
+
+  // Jawaban singkat saat metode bayar dipilih dengan menekan tombol.
+  const METHOD_ACK = {
+    cash: { text: 'Baik, bayar pakai tunai, ya.', clip: 'tpl-tunai' },
+    qris: { text: 'Baik, bayar pakai QRIS, ya Kak. Silakan pindai kodenya.', clip: 'tpl-qris' },
+    debit: { text: 'Baik, bayar pakai kartu, ya.', clip: 'tpl-kartu' },
+    edc: { text: 'Baik, bayar pakai EDC, ya.', clip: 'tpl-edc' },
+  };
+
+  function ackMethod(id) {
+    const ack = METHOD_ACK[id];
+    if (ack) say(ack.text, [{ clip: ack.clip }]);
+  }
+
+  const session = {
+    handle(text) {
+      if (!root.isConnected) return false;
+      const t = normalizeText(text);
+      if (!t) return false;
+
+      if (/\b(batal|tutup|kembali|gajadi|gak jadi|enggak jadi)\b/.test(t)) {
+        m.close();
+        return true;
+      }
+
+      const method = detectPaymentMethod(text);
+      // Nominal yang benar-benar diucapkan selalu menang. Kata "pas" hanya
+      // dipakai bila tidak ada nominal sama sekali ("uang pas", "pas aja").
+      let amount = parseCashAmount(text);
+      if (!amount && /\b(uang\s*pas|uangnya\s*pas|pas|pasnya)\b/.test(t)) {
+        amount = currentTotal();
+      }
+
+      // Metode/nominal diperiksa lebih dulu supaya "bayar tunai" tidak langsung
+      // memproses pembayaran sebelum metode dipilih.
+      if (!method && !amount) {
+        if (/\b(proses|proseskan|bayar|lanjut|selesai|beres)\b/.test(t)) {
+          submit();
+          return true;
+        }
+        return false;
+      }
+
+      if (method) selectMethod(method);
+      if (amount) {
+        if (!method) selectMethod('cash');
+        cashInput().value = String(amount);
+        refresh();
+      }
+
+      const total = currentTotal();
+      const plan = [];
+      let spoken = '';
+
+      if (method === 'qris') {
+        plan.push({ clip: 'tpl-qris' });
+        spoken = 'Baik, bayar pakai QRIS, ya Kak. Silakan pindai kodenya.';
+      } else if (method === 'debit') {
+        plan.push({ clip: 'tpl-kartu' });
+        spoken = 'Baik, bayar pakai kartu, ya.';
+      } else if (method === 'edc') {
+        plan.push({ clip: 'tpl-edc' });
+        spoken = 'Baik, bayar pakai EDC, ya.';
+      } else if (method || amount) {
+        plan.push({ clip: 'tpl-tunai' });
+        spoken = 'Baik, bayar pakai tunai, ya.';
+      }
+
+      // Rincian uang hanya untuk tunai. "Uang pas" diucapkan hanya kalau
+      // nominalnya benar-benar sama dengan total.
+      if (amount && (method === 'cash' || !method)) {
+        if (amount < total) {
+          plan.push({ pause: 100 }, { clip: 'tpl-kurang' }, { num: total - amount }, { clip: 'tpl-rupiah' });
+          spoken += ` Uangnya masih kurang ${formatRupiah(total - amount)}.`;
+        } else if (amount > total) {
+          plan.push(
+            { pause: 100 }, { num: amount }, { clip: 'tpl-rupiah' },
+            { pause: 120 }, { clip: 'tpl-kembali' }, { num: amount - total }, { clip: 'tpl-rupiah' },
+          );
+          spoken += ` ${formatRupiah(amount)}. Kembaliannya ${formatRupiah(amount - total)}.`;
+        } else {
+          plan.push({ pause: 100 }, { clip: 'tpl-uang-pas' });
+          spoken += ' Uangnya pas, ya.';
+        }
+      }
+
+      if (plan.length) say(spoken.trim(), plan);
+      return true;
+    },
+  };
+
+  paymentVoice = session;
+  m.root.addEventListener('close', () => {
+    if (paymentVoice === session) paymentVoice = null;
   });
+
+  // Tetap mendengarkan selama pembayaran berlangsung.
+  if (voice.supported) {
+    try { voice.start(); } catch { /* mikrofon tidak tersedia */ }
+  }
 
   refresh();
 }
@@ -459,6 +597,14 @@ export function showReceipt(receipt) {
 
   m.root.querySelector('[data-close]').addEventListener('click', () => m.close());
   m.root.querySelector('[data-print]').addEventListener('click', () => window.print());
+
+  // Penutup transaksi lalu salam penutup, dalam satu rangkaian supaya tidak
+  // saling memotong. Bila klipnya belum ada, suara HP membacakan teksnya.
+  voice.say(
+    'Transaksi selesai, terima kasih. Terima kasih sudah beli di Warung Titut. '
+    + 'Hati-hati di jalan, dan jangan lupa beli lagi di sini.',
+    { plan: [{ clip: 'tpl-lunas' }, { pause: 220 }, { clip: 'salam-penutup' }] },
+  ).catch(() => {});
 }
 
 // ---------------------------------------------------------------------------
